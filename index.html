@@ -1,0 +1,91 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="مخزون المحل"><title>حاسبة الأسعار والمخزون والمزامنة</title><style>
+*{box-sizing:border-box}body{font-family:sans-serif;background:#f4f6f9;margin:0;padding:10px;color:#333}
+.container{max-width:520px;margin:auto;background:#fff;padding:14px;border-radius:12px}
+h2{text-align:center;color:#1a73e8;font-size:19px}h3{margin:0 0 8px;font-size:15px}
+.daily-summary,.sync-panel,.history-panel{padding:14px;border-radius:10px;margin-bottom:15px;border:1px solid #ddd}
+.daily-summary{background:#e6f4ea;text-align:center;color:#137333}.sync-panel{display:none;background:#fef7e0}.history-panel{display:none;background:#f8f9fa}
+.stats-row,.row-inputs,.history-header,.daily-actions,.history-card-title{display:flex;gap:8px;justify-content:space-between}.daily-actions{flex-wrap:wrap}
+.stat-box{background:#fff;padding:8px;border-radius:8px;flex:1}.stat-box span{display:block;font-size:12px;color:#666}.stat-box strong{font-size:18px}.stats-row{margin-bottom:10px}
+button{border:none;border-radius:6px;padding:7px 10px;font-weight:bold;font-size:12px;color:#fff;background:#1a73e8}
+.btn-reset-day,.btn-history{flex:1 1 48%;padding:11px}.btn-reset-day,.btn-apply-sync,.btn-sell{background:#137333}.btn-sync-open{flex:1 1 100%;background:#f29900;padding:11px}
+.btn-close-hist,.btn-del{background:#dc3545}.btn-wa-share{background:#25D366}.btn-copy-share{background:#6c757d;margin-right:5px}.btn-sell:disabled{background:#ccc}
+.btn-plus-qty{background:#e8f0fe;color:#1a73e8;padding:2px 7px}.btn-add,.btn-apply-sync,.btn-clear-all{width:100%;padding:12px;font-size:15px}.btn-clear-all{background:#ffebee;color:#c62828;margin-top:15px}
+.history-card{background:#fff;border:1px solid #e0e0e0;border-radius:8px;padding:10px;margin-top:10px;font-size:12px}
+label{display:block;margin-bottom:5px;font-weight:bold;font-size:13px}.input-group{margin-bottom:12px;flex:1;min-width:0}
+input,textarea{width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:15px}textarea{height:85px;margin-bottom:8px}
+.result-box{background:#e8f0fe;padding:12px;border-radius:8px;text-align:center;margin:12px 0;font-weight:bold;color:#1967d2}
+.table-wrapper{overflow-x:auto}table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}th,td{border:1px solid #ddd;padding:6px 4px;text-align:center}.out-of-stock{color:#dc3545;font-weight:bold}
+</style></head><body><div class="container">
+<div class="daily-summary"><h3>📊 حساب مبيعات اليوم الحالي</h3><div class="stats-row"><div class="stat-box"><span>القطع المباعة اليوم</span><strong id="dailySoldCount">0</strong></div><div class="stat-box"><span>صافي فلوس اليوم</span><strong id="dailyRevenue">0.00</strong></div></div>
+<div class="daily-actions"><button class="btn-reset-day" onclick="resetDailySales()">✅ تصفية وإرسال واتساب</button><button class="btn-history" onclick="toggleHistory()">📜 سجل التصفيات</button><button class="btn-sync-open" onclick="toggleSyncPanel()">📥 استلام تصفية من المحل (خصم تلقائي)</button></div></div>
+<div id="syncPanel" class="sync-panel"><div class="history-header"><h3>📥 استلام تصفية المحل</h3><button class="btn-close-hist" onclick="toggleSyncPanel()">إغلاق ✖</button></div><p style="font-size:12px">الصق رسالة التصفية القادمة من واتساب هنا؛ سيتم حفظها في السجل وخصم القطع المباعة من مخزونك تلقائياً:</p><textarea id="syncInput" placeholder="الصق رسالة التصفية بالكامل هنا..."></textarea><button class="btn-apply-sync" onclick="processSyncData()">تأكيد الخصم وحفظ التصفية</button></div>
+<div id="historyPanel" class="history-panel"><div class="history-header"><h3>📜 سجل التصفيات والمبيعات</h3><button class="btn-close-hist" onclick="toggleHistory()">إغلاق ✖</button></div><div id="historyContent"></div></div>
+<h2>إضافة / تزويد منتج بالمخزون (20%)</h2>
+<div class="input-group"><label>اسم المنتج:</label><input id="productName" placeholder="مثال: طلمبة غسالة"></div>
+<div class="row-inputs"><div class="input-group"><label>سعر الشراء:</label><input type="number" id="buyPrice" placeholder="السعر" oninput="calculatePrice()"></div><div class="input-group"><label>الكمية المشتراة:</label><input type="number" id="productQty" value="1"></div></div>
+<div class="result-box">سعر البيع المقترح: <span id="sellPrice">0.00</span></div><button class="btn-add" onclick="addProduct()">إضافة / تزويد المخزون</button>
+<div class="table-wrapper"><table><thead><tr><th>المنتج</th><th>الشراء</th><th>البيع</th><th>المتبقي</th><th>إجراء</th></tr></thead><tbody id="productList"></tbody></table></div>
+<button id="clearAllBtn" class="btn-clear-all" onclick="deleteAllProducts()" style="display:none">🗑️ مسح كل المنتجات من المخزون</button></div>
+<script>
+const $=id=>document.getElementById(id);
+const get=(k,d)=>JSON.parse(localStorage.getItem(k))||d;
+const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const prods=()=>get('myProducts',[]), hist=()=>get('settlementHistory',[]), stats=()=>get('dailyStats',{count:0,revenue:0,items:[]});
+const qtyOf=p=>p.qty!==undefined?parseInt(p.qty):0;
+const refreshHist=()=>{if($('historyPanel').style.display==='block')renderHistory();};
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+window.onload=()=>{loadProducts();loadDailyStats();};
+function calculatePrice(){let b=parseFloat($('buyPrice').value);$('sellPrice').innerText=b>0?(b*1.2).toFixed(2):"0.00";}
+function addProduct(){
+ let name=$('productName').value.trim(),buy=parseFloat($('buyPrice').value),qty=parseInt($('productQty').value);
+ if(!name||isNaN(buy)||buy<=0||isNaN(qty)||qty<0){alert("يرجى إدخال اسم المنتج وسعر شراء وكمية صحيحة");return;}
+ let sell=(buy*1.2).toFixed(2),p=prods(),i=p.findIndex(x=>x.name.trim()===name);
+ if(i!==-1){let old=qtyOf(p[i]);p[i].qty=old+qty;p[i].buy=buy.toFixed(2);p[i].sell=sell;alert("المنتج موجود مسبقاً! تم جمع "+qty+" على الكمية القديمة ("+old+") ليصبح الإجمالي: "+p[i].qty);}
+ else p.push({name,buy:buy.toFixed(2),sell,qty});
+ set('myProducts',p);$('productName').value='';$('buyPrice').value='';$('productQty').value='1';$('sellPrice').innerText='0.00';loadProducts();}
+function loadProducts(){
+ let p=prods();$('clearAllBtn').style.display=p.length?'block':'none';
+ $('productList').innerHTML=p.map((x,i)=>{let q=qtyOf(x);return '<tr><td>'+x.name+'</td><td>'+x.buy+'</td><td><strong>'+x.sell+'</strong></td><td>'+(q>0?'<strong>'+q+'</strong>':'<span class="out-of-stock">0</span>')+' <button class="btn-plus-qty" onclick="addMoreQty('+i+')">+</button></td><td><button class="btn-sell" onclick="sellItem('+i+')" '+(q<=0?'disabled':'')+'>بيع 1</button> <button class="btn-del" onclick="deleteProduct('+i+')">حذف</button></td></tr>';}).join('');}
+function sellItem(i){
+ let p=prods(),x=p[i],q=qtyOf(x);if(q<=0){alert("الكمية نفدت من المحل!");return;}
+ x.qty=q-1;set('myProducts',p);
+ let s=stats();if(!s.items)s.items=[];s.count+=1;s.revenue+=parseFloat(x.sell);
+ let it=s.items.find(a=>a.name===x.name&&a.sell===x.sell);
+ if(it){it.qty+=1;it.total+=parseFloat(x.sell);}else s.items.push({name:x.name,qty:1,sell:x.sell,total:parseFloat(x.sell)});
+ set('dailyStats',s);loadProducts();loadDailyStats();refreshHist();}
+function addMoreQty(i){let p=prods(),old=qtyOf(p[i]);let a=prompt("الكمية الحالية من ("+p[i].name+") هي: "+old+"\n\nكم قطعة جديدة اشتريتها لإضافتها على المخزون؟","1");
+ if(a!==null&&!isNaN(parseInt(a))){p[i].qty=Math.max(0,old+parseInt(a));set('myProducts',p);loadProducts();}}
+function deleteProduct(i){let p=prods(),x=p[i];if(!x)return;
+ if(confirm("⚠️ تأكيد حذف المنتج نهائياً:\n\n• الصنف: "+x.name+"\n• الكمية المتبقية بالمخزون: "+(x.qty!==undefined?x.qty:0)+"\n\nهل أنت متأكد من الحذف؟")){p.splice(i,1);set('myProducts',p);loadProducts();}}
+function deleteAllProducts(){let p=prods();if(!p.length)return;
+ if(confirm("⚠️ تحذير: سيتم مسح جميع المنتجات ("+p.length+" صنف) من المخزون نهائياً!\n\nهل أنت متأكد؟")){localStorage.removeItem('myProducts');loadProducts();alert("✅ تم مسح جميع المنتجات بنجاح.");}}
+function loadDailyStats(){let s=stats();$('dailySoldCount').innerText=s.count;$('dailyRevenue').innerText=s.revenue.toFixed(2);}
+function buildWhatsAppMessage(r){
+ let m="📊 *تصفية مبيعات المحل*\n📅 التاريخ: "+r.date+"\n📦 إجمالي القطع: "+r.totalCount+"\n💰 صافي الفلوس: "+r.totalRevenue+"\n--------------------\n";
+ r.items.forEach(t=>{m+="• "+t.name+" | عدد: "+t.qty+" | الإجمالي: "+t.total.toFixed(2)+"\n";});
+ let pl={id:r.id||Date.now(),d:r.date,c:r.totalCount,r:r.totalRevenue,i:r.items.map(t=>({n:t.name,q:t.qty,s:t.sell,t:t.total}))};
+ return m+"--------------------\nSYNC_CODE:"+btoa(unescape(encodeURIComponent(JSON.stringify(pl))));}
+function resetDailySales(){let s=stats();if(s.count===0){alert("لا توجد مبيعات مسجلة اليوم لتصفيتها.");return;}
+ if(!confirm("تصفية وحفظ مبيعات اليوم؟\nإجمالي المباع: "+s.count+" قطعة\nصافي الفلوس: "+s.revenue.toFixed(2)+"\n\nسيتم حفظ التصفية وفتح واتساب لإرسالها لك فوراً."))return;
+ let n=new Date(),r={id:Date.now(),date:n.toLocaleDateString('ar-EG',{year:'numeric',month:'short',day:'numeric'})+" - "+n.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),totalCount:s.count,totalRevenue:s.revenue.toFixed(2),items:s.items||[]};
+ let h=hist();h.unshift(r);set('settlementHistory',h);set('dailyStats',{count:0,revenue:0,items:[]});loadDailyStats();refreshHist();sendRecordViaWhatsApp(r);}
+function sendRecordViaWhatsApp(r){location.href='whatsapp://send?text='+encodeURIComponent(buildWhatsAppMessage(r));}
+function copyRecordText(i){let h=hist();if(!h[i])return;let m=buildWhatsAppMessage(h[i]),fb=()=>prompt("انسخ النص التالي بالكامل:",m);
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(m).then(()=>alert("✅ تم نسخ رسالة التصفية! افتح واتساب واعمل لصق (Paste) وأرسلها."),fb);else fb();}
+function toggleSyncPanel(){let s=$('syncPanel').style;s.display=s.display==='block'?'none':'block';}
+function processSyncData(){
+ let raw=$('syncInput').value.trim();if(!raw.includes('SYNC_CODE:')){alert("الرسالة غير صحيحة! يرجى نسخ رسالة التصفية كاملة من واتساب ولصقها هنا.");return;}
+ try{let d=JSON.parse(decodeURIComponent(escape(atob(raw.split('SYNC_CODE:')[1].trim().split(/\s+/)[0])))),h=hist();
+  if(d.id&&h.some(x=>x.id===d.id)){alert("هذه التصفية تم استلامها وخصمها من مخزونك مسبقاً!");return;}
+  let p=prods(),log=[];
+  d.i.forEach(s=>{let x=p.find(a=>a.name.trim()===s.n.trim());
+   if(x){x.qty=Math.max(0,qtyOf(x)-parseInt(s.q));log.push("- "+s.n+": خُصم "+s.q+" (المتبقي الآن: "+x.qty+")");}else log.push("- "+s.n+": غير مسجل في قائمتك (لم يُخصم)");});
+  set('myProducts',p);h.unshift({id:d.id||Date.now(),date:d.d+" (مستلم من المحل)",totalCount:d.c,totalRevenue:d.r,items:d.i.map(t=>({name:t.n,qty:t.q,sell:t.s,total:t.t}))});set('settlementHistory',h);
+  $('syncInput').value='';toggleSyncPanel();loadProducts();refreshHist();alert("✅ تم استلام التصفية بنجاح!\n\nتفاصيل الخصم من مخزونك:\n"+log.join('\n'));
+ }catch(e){alert("حدث خطأ أثناء قراءة كود التصفية. تأكد من نسخ الرسالة كاملة بدون نقص.");}}
+function toggleHistory(){let s=$('historyPanel').style;if(s.display==='block')s.display='none';else{s.display='block';renderHistory();}}
+function renderHistory(){let h=hist();
+ $('historyContent').innerHTML=!h.length?'<p style="text-align:center;font-size:13px">لا توجد تصفيات محفوظة بعد.</p>':h.map((r,i)=>'<div class="history-card"><div class="history-card-title"><b>📅 '+r.date+'</b><b>الإجمالي: '+r.totalRevenue+' ('+r.totalCount+' قطعة)</b></div>'+(r.items&&r.items.length?'<table><tr><th>المنتج</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr>'+r.items.map(t=>'<tr><td>'+t.name+'</td><td>'+t.qty+'</td><td>'+t.sell+'</td><td>'+t.total.toFixed(2)+'</td></tr>').join('')+'</table>':'')+'<div style="text-align:left;margin-top:6px"><button class="btn-wa-share" onclick="resendHistoryWA('+i+')">إرسال واتساب</button><button class="btn-copy-share" onclick="copyRecordText('+i+')">نسخ النص</button></div></div>').join('');}
+function resendHistoryWA(i){let h=hist();if(h[i])sendRecordViaWhatsApp(h[i]);}
+</script></body></html>
